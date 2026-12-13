@@ -148,6 +148,24 @@ api() {
       require_repo
       typed_fields | save workflow.json
       ;;
+    "GET /actions/policies")
+      require_repo
+      json_or policies.json '[]' | jq --arg repo "$repo" '{total_count: length, policies: [.[] | {id, name, enforcement, source_type: "Repository", source: $repo}]}' | emit
+      ;;
+    "GET /actions/policies/"*)
+      require_repo
+      local found
+      found="$(json_or policies.json '[]' | jq --argjson id "${route#/actions/policies/}" '.[] | select(.id == $id)')"
+      [ -n "$found" ] || not_found
+      printf '%s\n' "$found" | emit
+      ;;
+    "POST /actions/policies")
+      require_repo
+      local id="${FAKE_POLICY_ID:-31}" body
+      body="$(request_body)"
+      json_or policies.json '[]' | jq --argjson id "$id" --argjson body "$body" '. + [$body + {id: $id}]' | save policies.json
+      jq -n --argjson id "$id" --argjson body "$body" '$body + {id: $id}' | emit
+      ;;
     "GET /rulesets")
       require_repo
       json_or rulesets.json '[]' | jq '[.[] | {id, name, target, enforcement, source_type, source}]' | emit

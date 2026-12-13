@@ -72,6 +72,7 @@ anything changes.
 | push main | the GitHub repository has any branch (`main` is pushed only into one with none) |
 | repository settings | squash only, delete merged branches, discussions, secret scanning and push protection are already set |
 | Actions token permissions | read only, no pull request approval |
+| Actions event policy | an active policy of this repository allows `pull_request_target` |
 | main ruleset | a branch ruleset of this repository targets `main` and, once the scaffold is on `main`, requires `check`, `audit` and `version` |
 | labels | `adversarial-review-finding`, `development-cycle-improvement` and `Type: Maintenance` exist |
 | phase 0 worktree | `.claude/worktrees/phase-0-foundations` exists |

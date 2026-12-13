@@ -10,10 +10,16 @@ test_flow_sets_the_settings_before_the_token_permissions() {
   assert_before "gh api --silent -X PATCH repos/acme/acme-tool" "gh api --silent -X PUT repos/acme/acme-tool/actions/permissions/workflow"
 }
 
-test_flow_sets_the_token_permissions_before_the_ruleset() {
+test_flow_sets_the_token_permissions_before_the_event_policy() {
   sandbox
   flow >/dev/null
-  assert_before "gh api --silent -X PUT repos/acme/acme-tool/actions/permissions/workflow" "-X POST repos/acme/acme-tool/rulesets"
+  assert_before "gh api --silent -X PUT repos/acme/acme-tool/actions/permissions/workflow" "-X POST repos/acme/acme-tool/actions/policies"
+}
+
+test_flow_creates_the_event_policy_before_the_ruleset() {
+  sandbox
+  flow >/dev/null
+  assert_before "-X POST repos/acme/acme-tool/actions/policies" "-X POST repos/acme/acme-tool/rulesets"
 }
 
 test_flow_creates_the_ruleset_before_the_labels() {
@@ -89,6 +95,44 @@ test_flow_gives_the_actions_token_read_access() {
   sandbox
   flow >/dev/null
   assert_eq "$(jq -r .default_workflow_permissions "$FAKE_STATE/workflow.json")" "read"
+}
+
+test_flow_creates_one_event_policy() {
+  sandbox
+  flow >/dev/null
+  assert_eq "$(jq length "$FAKE_STATE/policies.json")" "1"
+}
+
+test_flow_makes_the_event_policy_active() {
+  sandbox
+  flow >/dev/null
+  assert_eq "$(jq -r '.[0].enforcement' "$FAKE_STATE/policies.json")" "active"
+}
+
+test_flow_lets_the_event_policy_allow_only_pull_request_target() {
+  sandbox
+  flow >/dev/null
+  assert_eq "$(jq -c '.[0].rules' "$FAKE_STATE/policies.json")" '[{"type":"restrict_action_events","parameters":{"allowed_events":["pull_request_target"]}}]'
+}
+
+test_flow_points_the_event_policy_at_the_version_workflow() {
+  sandbox
+  flow >/dev/null
+  assert_eq "$(jq -r '.[0].conditions.workflow_path.include[0]' "$FAKE_STATE/policies.json")" ".github/workflows/version.yml"
+}
+
+test_flow_points_the_event_policy_at_the_closed_branch_workflow() {
+  sandbox
+  flow >/dev/null
+  assert_eq "$(jq -r '.[0].conditions.workflow_path.include[1]' "$FAKE_STATE/policies.json")" ".github/workflows/delete-closed-branch.yml"
+}
+
+test_flow_keeps_an_event_policy_that_already_allows_pull_request_target() {
+  sandbox
+  flow >/dev/null
+  : >"$FAKE_LOG"
+  flow >/dev/null
+  assert_eq "$(mutating_calls | grep -c actions/policies)" "0"
 }
 
 test_flow_creates_one_main_ruleset() {
@@ -459,7 +503,7 @@ test_a_full_rerun_pushes_nothing() {
 test_a_full_rerun_skips_every_step() {
   sandbox
   flow >/dev/null
-  assert_eq "$(flow | grep -c ': already done, skipped$')" "14"
+  assert_eq "$(flow | grep -c ': already done, skipped$')" "15"
 }
 
 test_a_full_rerun_exits_zero_without_asking() {
@@ -488,6 +532,12 @@ test_rerun_after_failed_token_permissions_completes() {
   sandbox
   fail_then_rerun "-X PUT repos/acme/acme-tool/actions"
   assert_eq "$(jq -r .default_workflow_permissions "$FAKE_STATE/workflow.json")" "read"
+}
+
+test_rerun_after_a_failed_event_policy_creates_one_policy() {
+  sandbox
+  fail_then_rerun "-X POST repos/acme/acme-tool/actions/policies"
+  assert_eq "$(jq length "$FAKE_STATE/policies.json")" "1"
 }
 
 test_rerun_after_a_failed_ruleset_creation_creates_one_ruleset() {
@@ -910,6 +960,14 @@ test_a_failed_permissions_probe_on_a_rerun_changes_nothing() {
   assert_eq "$(mutating_calls)" ""
 }
 
+test_a_failed_event_policy_probe_on_a_rerun_changes_nothing() {
+  sandbox
+  probe_fails_on_a_rerun "actions/policies --jq"
+  assert_status "$status" 1
+  assert_contains "$output" "could not find out the Actions event policies"
+  assert_eq "$(mutating_calls)" ""
+}
+
 test_a_failed_ruleset_list_probe_on_a_rerun_creates_no_ruleset() {
   sandbox
   probe_fails_on_a_rerun "rulesets --jq"
@@ -1261,6 +1319,20 @@ test_rerun_after_the_repository_settings_is_interrupted_ends_like_an_uninterrupt
 
 test_rerun_after_the_token_permissions_fails_once_ends_like_an_uninterrupted_run() {
   stop_once fail '^gh api --silent -X PUT .*/actions/permissions/workflow'
+  assert_file "$SCRATCH/stop/fired"
+  assert_status "$RERUN_STATUS" 0
+  assert_eq "$STATE_DIFF" ""
+}
+
+test_rerun_after_the_event_policy_fails_once_ends_like_an_uninterrupted_run() {
+  stop_once fail '^gh api --silent -X POST .*/actions/policies'
+  assert_file "$SCRATCH/stop/fired"
+  assert_status "$RERUN_STATUS" 0
+  assert_eq "$STATE_DIFF" ""
+}
+
+test_rerun_after_the_event_policy_is_interrupted_ends_like_an_uninterrupted_run() {
+  stop_once interrupt '^gh api --silent -X POST .*/actions/policies'
   assert_file "$SCRATCH/stop/fired"
   assert_status "$RERUN_STATUS" 0
   assert_eq "$STATE_DIFF" ""
