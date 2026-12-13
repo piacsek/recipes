@@ -41,3 +41,21 @@ jobs:
           toolchain: 1.98.1
           components: rustfmt, clippy
       - run: rust_tui/tests/run gates
+
+  flake_checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: elixir_flaky_tests/flake_checks
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          version-file: elixir_flaky_tests/flake_checks/.tool-versions
+          version-type: strict
+      - run: mix deps.get
+      - run: mix format --check-formatted
+      - run: mix compile --warnings-as-errors
+      - run: mix credo --strict
+      - run: mix test
