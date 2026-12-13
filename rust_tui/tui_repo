@@ -249,7 +249,7 @@ trap 'rm -rf "$work"' EXIT
 link="$HOME/.config/$name-dev/denylist"
 title="Set up $name with its checks, guidelines and automatic releases"
 record_title="Record the phase 0 pull request in the metrics"
-steps="denylist local repo push settings permissions ruleset labels worktree render screenshot ship body record"
+steps="denylist local repo push settings permissions policy ruleset labels worktree render screenshot ship body record"
 wanted_settings="true,false,false,false,false,true,COMMIT_OR_PR_TITLE,COMMIT_MESSAGES,true,enabled,enabled"
 wanted_labels="adversarial-review-finding|ededed|
 development-cycle-improvement|0E8A16|Makes iterating on this project faster or more reliable
@@ -722,6 +722,35 @@ do_permissions() {
     -F can_approve_pull_request_reviews=false
 }
 
+plan_policy() {
+  local id
+  plan=""
+  if repo_exists; then
+    query "the Actions event policies" gh api "repos/$repo/actions/policies" --jq '.policies[] | select(.source_type == "Repository") | .id'
+    for id in $probe_out; do
+      query "Actions event policy $id of $repo" gh api "repos/$repo/actions/policies/$id" --jq 'select(.enforcement == "active" and any(.rules[]?; .type == "restrict_action_events" and any(.parameters.allowed_events[]?; . == "pull_request_target"))) | .id'
+      [ -z "$probe_out" ] || return 0
+    done
+  fi
+  plan="allow pull_request_target for the version and closed-branch workflows"
+}
+
+do_policy() {
+  gh api --silent -X POST "repos/$repo/actions/policies" --input - <<'EOF'
+{
+  "name": "Allow pull_request_target for version and delete-closed-branch",
+  "enforcement": "active",
+  "conditions": {
+    "workflow_path": {
+      "include": [".github/workflows/version.yml", ".github/workflows/delete-closed-branch.yml"],
+      "exclude": []
+    }
+  },
+  "rules": [{ "type": "restrict_action_events", "parameters": { "allowed_events": ["pull_request_target"] } }]
+}
+EOF
+}
+
 plan_ruleset() {
   plan=""
   load_ruleset
@@ -1073,6 +1102,7 @@ label_of() {
     push) echo "push main" ;;
     settings) echo "repository settings" ;;
     permissions) echo "Actions token permissions" ;;
+    policy) echo "Actions event policy" ;;
     ruleset) echo "main ruleset" ;;
     labels) echo "labels" ;;
     worktree) echo "phase 0 worktree" ;;
